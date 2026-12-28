@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BuscaChat</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="page" id="page">
+      <header class="brand-header">
+        <h1 class="brand-title">
+          <span class="brand-accent">Busca</span>Chat
+        </h1>
+        <p class="brand-subtitle">
+          Pergunte qualquer coisa e receba respostas com fontes reais da web.
+        </p>
+      </header>
+
+      <section
+        id="conversation"
+        class="conversation"
+        aria-live="polite"
+        aria-label="Conversa"
+      ></section>
+
+      <form id="search-form" class="search-form" novalidate>
+        <label for="question" class="visually-hidden">Digite sua pergunta</label>
+        <div class="search-bar">
+          <input
+            id="question"
+            name="question"
+            type="text"
+            class="search-input"
+            placeholder="Faça uma pergunta..."
+            maxlength="2000"
+            autocomplete="off"
+            aria-describedby="validation-error"
+          />
+          <button
+            id="send-button"
+            type="submit"
+            class="search-button"
+            data-testid="send-button"
+          >
+            Pesquisar
+          </button>
+        </div>
+        <p
+          id="validation-error"
+          class="validation-error"
+          role="alert"
+          hidden
+        ></p>
+      </form>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

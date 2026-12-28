@@ -27,3 +27,9 @@ aidlc/diagnostics/
 .aidlc/worktree-meta.json
 .aidlc/base-source-listing.tsv
 # END AI-DLC:gitignore
+
+# Ambiente e arquivos locais da aplicação
+.env
+node_modules/
+coverage/
+*.log

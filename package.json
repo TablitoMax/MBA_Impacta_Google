@@ -1,0 +1,25 @@
+{
+  "name": "busca-chat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BuscaChat — busca web com respostas em streaming via LLM",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node --import tsx src/server.ts",
+    "test": "node --import tsx --test tests/unit/config.test.ts tests/unit/chat-validation.test.ts tests/unit/sources-prompt.test.ts tests/unit/web-search.test.ts tests/unit/openrouter.test.ts tests/unit/chat-service.test.ts tests/unit/logger.test.ts tests/integration/http-server.test.ts tests/integration/ui.test.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}
