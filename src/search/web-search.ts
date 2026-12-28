@@ -1,5 +1,4 @@
 export interface SearchWebOptions {
-  apiKey: string;
   timeoutMs: number;
   url?: string;
   fetchImpl?: typeof fetch;
@@ -9,7 +8,7 @@ export interface SearchWebOptions {
 export type SearchErrorCode = 'http_error' | 'timeout' | 'network_error' | 'invalid_response';
 
 /**
- * Erro seguro da busca web (Ollama Web Search). Nunca inclui a chave de API,
+ * Erro seguro da busca web (DuckDuckGo Instant Answer API). Nunca inclui
  * cabeçalhos ou corpo bruto do provedor.
  */
 export class SearchError extends Error {
@@ -24,11 +23,93 @@ export class SearchError extends Error {
   }
 }
 
-export const DEFAULT_OLLAMA_SEARCH_URL = 'https://ollama.com/api/web_search';
+export const DEFAULT_DUCKDUCKGO_SEARCH_URL = 'https://api.duckduckgo.com/';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function deriveTitle(text: string, fallbackUrl: string): string {
+  const separator = text.indexOf(' - ');
+  if (separator > 0 && separator <= 80) {
+    return text.slice(0, separator).trim();
+  }
+  const trimmed = text.trim();
+  if (trimmed.length > 0) {
+    return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+  }
+  return fallbackUrl;
+}
+
+function pushTopicItem(out: unknown[], item: unknown): void {
+  if (!isRecord(item)) {
+    return;
+  }
+  if (Array.isArray(item.Topics)) {
+    for (const nested of item.Topics) {
+      pushTopicItem(out, nested);
+    }
+    return;
+  }
+  if (typeof item.FirstURL === 'string' && typeof item.Text === 'string') {
+    out.push({
+      title: deriveTitle(item.Text, item.FirstURL),
+      url: item.FirstURL,
+      content: item.Text,
+    });
+  }
+}
 
 /**
- * Consulta a Ollama Web Search usando a pergunta atual.
- * Retorna o array bruto `results` para normalização posterior em `sources.ts`.
+ * Converte a resposta JSON da DuckDuckGo Instant Answer API para o formato
+ * bruto `{ title, url, content }[]` esperado por `normalizeSources`.
+ */
+function parseDuckDuckGoResults(payload: unknown): unknown[] {
+  if (!isRecord(payload)) {
+    throw new SearchError(
+      'invalid_response',
+      'A busca na web retornou um formato inesperado.',
+    );
+  }
+
+  const results: unknown[] = [];
+
+  if (
+    typeof payload.AbstractURL === 'string' &&
+    payload.AbstractURL.trim() !== '' &&
+    typeof payload.AbstractText === 'string' &&
+    payload.AbstractText.trim() !== ''
+  ) {
+    const heading =
+      typeof payload.Heading === 'string' && payload.Heading.trim() !== ''
+        ? payload.Heading.trim()
+        : deriveTitle(payload.AbstractText, payload.AbstractURL);
+    results.push({
+      title: heading,
+      url: payload.AbstractURL,
+      content: payload.AbstractText,
+    });
+  }
+
+  if (Array.isArray(payload.Results)) {
+    for (const item of payload.Results) {
+      pushTopicItem(results, item);
+    }
+  }
+
+  if (Array.isArray(payload.RelatedTopics)) {
+    for (const item of payload.RelatedTopics) {
+      pushTopicItem(results, item);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Consulta a DuckDuckGo Instant Answer API (sem necessidade de chave de API).
+ * Retorna resultados brutos no formato `{ title, url, content }[]` para
+ * normalização posterior em `sources.ts`.
  *
  * @throws SearchError em HTTP não-2xx, timeout, falha de rede ou JSON inválido.
  */
@@ -37,7 +118,13 @@ export async function searchWeb(
   options: SearchWebOptions,
 ): Promise<unknown[]> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const endpoint = options.url ?? DEFAULT_OLLAMA_SEARCH_URL;
+  const baseUrl = options.url ?? DEFAULT_DUCKDUCKGO_SEARCH_URL;
+
+  const endpointUrl = new URL(baseUrl);
+  endpointUrl.searchParams.set('q', query);
+  endpointUrl.searchParams.set('format', 'json');
+  endpointUrl.searchParams.set('no_html', '1');
+  endpointUrl.searchParams.set('skip_disambig', '1');
 
   const controller = new AbortController();
   let timedOut = false;
@@ -59,13 +146,11 @@ export async function searchWeb(
   }, options.timeoutMs);
 
   try {
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
+    const response = await fetchImpl(endpointUrl.toString(), {
+      method: 'GET',
       headers: {
-        Authorization: `Bearer ${options.apiKey}`,
-        'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
-      body: JSON.stringify({ query }),
       signal: controller.signal,
     });
 
@@ -87,18 +172,7 @@ export async function searchWeb(
       );
     }
 
-    if (
-      typeof payload !== 'object' ||
-      payload === null ||
-      !Array.isArray((payload as Record<string, unknown>).results)
-    ) {
-      throw new SearchError(
-        'invalid_response',
-        'A busca na web retornou um formato inesperado.',
-      );
-    }
-
-    return (payload as { results: unknown[] }).results;
+    return parseDuckDuckGoResults(payload);
   } catch (error) {
     if (error instanceof SearchError) {
       throw error;

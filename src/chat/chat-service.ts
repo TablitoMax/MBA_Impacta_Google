@@ -19,9 +19,9 @@ export interface HandleChatInput {
 
 /**
  * Orquestra o fluxo completo de `POST /api/chat` após validação do payload:
- * consulta a Ollama Web Search sempre antes do LLM, emite `sources`, monta o
- * prompt com `<fontes_web>` e transmite tokens via `token`, encerrando com
- * `done` ou `error` seguro (sem segredos, cabeçalhos, corpos de erro ou stack).
+ * consulta a busca web (DuckDuckGo) sempre antes do LLM, emite `sources`,
+ * monta o prompt com `<fontes_web>` e transmite tokens via `token`, encerrando
+ * com `done` ou `error` seguro (sem segredos, cabeçalhos, corpos de erro ou stack).
  */
 export async function handleChat(input: HandleChatInput): Promise<void> {
   const { messages, config, fetchImpl, writer, signal } = input;
@@ -30,9 +30,8 @@ export async function handleChat(input: HandleChatInput): Promise<void> {
   let rawResults: unknown[];
   try {
     rawResults = await searchWeb(latestQuery, {
-      apiKey: config.ollamaApiKey,
       timeoutMs: config.searchTimeoutMs,
-      url: config.ollamaSearchUrl,
+      url: config.searchUrl,
       fetchImpl,
       signal,
     });

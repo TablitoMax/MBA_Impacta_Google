@@ -7,11 +7,10 @@ const TEST_CONFIG: AppConfig = {
   port: 3000,
   openRouterApiKey: 'test-openrouter-key-123',
   openRouterModel: 'openrouter/free',
-  ollamaApiKey: 'test-ollama-key-456',
   searchTimeoutMs: 1000,
   llmTimeoutMs: 1000,
   openRouterUrl: 'https://openrouter.ai/api/v1/chat/completions',
-  ollamaSearchUrl: 'https://ollama.com/api/web_search',
+  searchUrl: 'https://api.duckduckgo.com/',
 };
 
 function sseResponse(chunks: string[], status = 200): Response {
@@ -37,13 +36,15 @@ test('handleChat emite sources, tokens e done em ordem e envia histórico ao LLM
 
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = String(input);
-    calls.push(url);
-    if (url === TEST_CONFIG.ollamaSearchUrl) {
+    calls.push(url.startsWith(TEST_CONFIG.searchUrl) ? TEST_CONFIG.searchUrl : url);
+    if (url.startsWith(TEST_CONFIG.searchUrl)) {
       return new Response(
         JSON.stringify({
-          results: [
-            { title: 'Doc 1', url: 'https://example.com/1', content: 'Conteúdo 1' },
-            { title: 'Ruim', url: 'javascript:alert(1)', content: 'XSS' },
+          Heading: 'Doc 1',
+          AbstractText: 'Conteúdo 1',
+          AbstractURL: 'https://example.com/1',
+          RelatedTopics: [
+            { Text: 'Ruim', FirstURL: 'javascript:alert(1)' },
           ],
         }),
         { status: 200 },
@@ -68,7 +69,7 @@ test('handleChat emite sources, tokens e done em ordem e envia histórico ao LLM
     writer: { event: (name, data) => events.push({ name, data }) },
   });
 
-  assert.deepEqual(calls, [TEST_CONFIG.ollamaSearchUrl, TEST_CONFIG.openRouterUrl]);
+  assert.deepEqual(calls, [TEST_CONFIG.searchUrl, TEST_CONFIG.openRouterUrl]);
   assert.deepEqual(
     events.map((event) => event.name),
     ['sources', 'token', 'token', 'done'],
@@ -94,8 +95,9 @@ test('handleChat quando a busca falha emite error seguro e não chama o LLM', as
   const calls: string[] = [];
 
   const fakeFetch: typeof fetch = async (input) => {
-    calls.push(String(input));
-    return new Response(`falha ${TEST_CONFIG.ollamaApiKey}`, { status: 500 });
+    const url = String(input);
+    calls.push(url.startsWith(TEST_CONFIG.searchUrl) ? TEST_CONFIG.searchUrl : url);
+    return new Response('falha interna', { status: 500 });
   };
 
   await handleChat({
@@ -105,11 +107,10 @@ test('handleChat quando a busca falha emite error seguro e não chama o LLM', as
     writer: { event: (name, data) => events.push({ name, data }) },
   });
 
-  assert.deepEqual(calls, [TEST_CONFIG.ollamaSearchUrl]);
+  assert.deepEqual(calls, [TEST_CONFIG.searchUrl]);
   assert.equal(events.length, 1);
   assert.equal(events[0].name, 'error');
-  const serialized = JSON.stringify(events[0].data);
-  assert.ok(!serialized.includes(TEST_CONFIG.ollamaApiKey));
+  assert.ok(!JSON.stringify(events[0].data).includes('falha interna'));
 });
 
 test('handleChat com zero resultados emite noResults: true e ainda chama o LLM', async () => {
@@ -117,9 +118,10 @@ test('handleChat com zero resultados emite noResults: true e ainda chama o LLM',
   const calls: string[] = [];
 
   const fakeFetch: typeof fetch = async (input) => {
-    calls.push(String(input));
-    if (String(input) === TEST_CONFIG.ollamaSearchUrl) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    const url = String(input);
+    calls.push(url.startsWith(TEST_CONFIG.searchUrl) ? TEST_CONFIG.searchUrl : url);
+    if (url.startsWith(TEST_CONFIG.searchUrl)) {
+      return new Response(JSON.stringify({}), { status: 200 });
     }
     return sseResponse([
       'data: {"choices":[{"delta":{"content":"Sem fontes"}}]}\n\n',
@@ -134,7 +136,7 @@ test('handleChat com zero resultados emite noResults: true e ainda chama o LLM',
     writer: { event: (name, data) => events.push({ name, data }) },
   });
 
-  assert.deepEqual(calls, [TEST_CONFIG.ollamaSearchUrl, TEST_CONFIG.openRouterUrl]);
+  assert.deepEqual(calls, [TEST_CONFIG.searchUrl, TEST_CONFIG.openRouterUrl]);
   assert.deepEqual(events[0], {
     name: 'sources',
     data: { sources: [], noResults: true },
@@ -149,8 +151,8 @@ test('handleChat com falha no meio do stream mantém parciais e emite error sem 
   const events: Array<{ name: string; data: unknown }> = [];
 
   const fakeFetch: typeof fetch = async (input) => {
-    if (String(input) === TEST_CONFIG.ollamaSearchUrl) {
-      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    if (String(input).startsWith(TEST_CONFIG.searchUrl)) {
+      return new Response(JSON.stringify({}), { status: 200 });
     }
     return sseResponse([
       'data: {"choices":[{"delta":{"content":"Parcial"}}]}\n\n',
@@ -171,5 +173,4 @@ test('handleChat com falha no meio do stream mantém parciais e emite error sem 
   );
   const serialized = JSON.stringify(events);
   assert.ok(!serialized.includes(TEST_CONFIG.openRouterApiKey));
-  assert.ok(!serialized.includes(TEST_CONFIG.ollamaApiKey));
 });

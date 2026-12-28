@@ -4,17 +4,16 @@ export const DEFAULT_PORT = 3000;
 export const DEFAULT_SEARCH_TIMEOUT_MS = 30_000;
 export const DEFAULT_LLM_TIMEOUT_MS = 60_000;
 export const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
-export const OLLAMA_SEARCH_URL = 'https://ollama.com/api/web_search';
+export const DUCKDUCKGO_SEARCH_URL = 'https://api.duckduckgo.com/';
 
 export interface AppConfig {
   port: number;
   openRouterApiKey: string;
   openRouterModel: string;
-  ollamaApiKey: string;
   searchTimeoutMs: number;
   llmTimeoutMs: number;
   openRouterUrl: string;
-  ollamaSearchUrl: string;
+  searchUrl: string;
 }
 
 /**
@@ -74,7 +73,6 @@ export function loadConfig(env: EnvLike, cwd?: string): AppConfig {
 
   const openRouterApiKey = readRequired('OPENROUTER_API_KEY');
   const openRouterModel = readRequired('OPENROUTER_MODEL');
-  const ollamaApiKey = readRequired('OLLAMA_API_KEY');
 
   const readInt = (
     name: string,
@@ -113,10 +111,9 @@ export function loadConfig(env: EnvLike, cwd?: string): AppConfig {
     port,
     openRouterApiKey,
     openRouterModel,
-    ollamaApiKey,
     searchTimeoutMs,
     llmTimeoutMs,
     openRouterUrl: OPENROUTER_CHAT_URL,
-    ollamaSearchUrl: OLLAMA_SEARCH_URL,
+    searchUrl: DUCKDUCKGO_SEARCH_URL,
   };
 }

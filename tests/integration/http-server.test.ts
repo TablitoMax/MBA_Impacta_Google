@@ -9,11 +9,10 @@ const TEST_CONFIG: AppConfig = {
   port: 0,
   openRouterApiKey: 'test-openrouter-key-123',
   openRouterModel: 'openrouter/free',
-  ollamaApiKey: 'test-ollama-key-456',
   searchTimeoutMs: 1000,
   llmTimeoutMs: 1000,
   openRouterUrl: 'https://openrouter.ai/api/v1/chat/completions',
-  ollamaSearchUrl: 'https://ollama.com/api/web_search',
+  searchUrl: 'https://api.duckduckgo.com/',
 };
 
 interface SseEvent {
@@ -91,7 +90,6 @@ test('GET /, /styles.css, /app.js servem estáticos sem vazar chaves', async () 
       assert.match(html, /lang="pt-BR"/);
       assert.match(html, /Pesquisar/);
       assert.ok(!html.includes(TEST_CONFIG.openRouterApiKey));
-      assert.ok(!html.includes(TEST_CONFIG.ollamaApiKey));
 
       const css = await fetch(`${baseUrl}/styles.css`);
       assert.equal(css.status, 200);
@@ -101,9 +99,7 @@ test('GET /, /styles.css, /app.js servem estáticos sem vazar chaves', async () 
       const js = await fetch(`${baseUrl}/app.js`);
       assert.equal(js.status, 200);
       assert.match(js.headers.get('content-type') ?? '', /javascript/);
-      const jsText = await js.text();
-      assert.ok(!jsText.includes(TEST_CONFIG.openRouterApiKey));
-      assert.ok(!jsText.includes(TEST_CONFIG.ollamaApiKey));
+      assert.ok(!(await js.text()).includes(TEST_CONFIG.openRouterApiKey));
     },
   );
 });
@@ -164,14 +160,13 @@ test('POST /api/chat válido transmite SSE sources, token e done em ordem e loga
 
   const fakeFetch: typeof fetch = async (input, init) => {
     const url = String(input);
-    calls.push(url);
-    if (url === TEST_CONFIG.ollamaSearchUrl) {
+    calls.push(url.startsWith(TEST_CONFIG.searchUrl) ? TEST_CONFIG.searchUrl : url);
+    if (url.startsWith(TEST_CONFIG.searchUrl)) {
       return new Response(
         JSON.stringify({
-          results: Array.from({ length: 7 }, (_, index) => ({
-            title: `Resultado ${index + 1}`,
-            url: `https://example.com/${index + 1}`,
-            content: `Resumo ${index + 1}`,
+          RelatedTopics: Array.from({ length: 7 }, (_, index) => ({
+            Text: `Resultado ${index + 1} - Resumo ${index + 1}`,
+            FirstURL: `https://example.com/${index + 1}`,
           })),
         }),
         { status: 200 },
@@ -208,22 +203,20 @@ test('POST /api/chat válido transmite SSE sources, token e done em ordem e loga
     const sourcesData = events[0].data as { sources: unknown[]; noResults: boolean };
     assert.equal(sourcesData.sources.length, 5);
     assert.equal(sourcesData.noResults, false);
-    assert.deepEqual(calls, [TEST_CONFIG.ollamaSearchUrl, TEST_CONFIG.openRouterUrl]);
+    assert.deepEqual(calls, [TEST_CONFIG.searchUrl, TEST_CONFIG.openRouterUrl]);
     assert.match(llmPrompt, /<fontes_web>[\s\S]*<\/fontes_web>/);
     assert.ok(!raw.includes(TEST_CONFIG.openRouterApiKey));
-    assert.ok(!raw.includes(TEST_CONFIG.ollamaApiKey));
 
     assert.equal(logs.length, 1);
     assert.match(logs[0], /^POST \/api\/chat 200 \d+ms$/);
     assert.ok(!logs[0].includes(question));
     assert.ok(!logs[0].includes(TEST_CONFIG.openRouterApiKey));
-    assert.ok(!logs[0].includes(TEST_CONFIG.ollamaApiKey));
   });
 });
 
 test('POST /api/chat trata falha da busca, falha do LLM e rota 404 com segurança', async () => {
   await withServer(
-    async () => new Response(`erro ${TEST_CONFIG.ollamaApiKey}`, { status: 500 }),
+    async () => new Response('erro interno busca', { status: 500 }),
     async (baseUrl) => {
       const searchFail = await fetch(`${baseUrl}/api/chat`, {
         method: 'POST',
@@ -235,7 +228,7 @@ test('POST /api/chat trata falha da busca, falha do LLM e rota 404 com seguranç
         events.map((event) => event.event),
         ['error'],
       );
-      assert.ok(!JSON.stringify(events).includes(TEST_CONFIG.ollamaApiKey));
+      assert.ok(!JSON.stringify(events).includes('erro interno busca'));
 
       const notFound = await fetch(`${baseUrl}/nao-existe`);
       assert.equal(notFound.status, 404);
@@ -244,8 +237,8 @@ test('POST /api/chat trata falha da busca, falha do LLM e rota 404 com seguranç
 
   await withServer(
     async (input) => {
-      if (String(input) === TEST_CONFIG.ollamaSearchUrl) {
-        return new Response(JSON.stringify({ results: [] }), { status: 200 });
+      if (String(input).startsWith(TEST_CONFIG.searchUrl)) {
+        return new Response(JSON.stringify({}), { status: 200 });
       }
       return new Response(`erro ${TEST_CONFIG.openRouterApiKey}`, { status: 500 });
     },
